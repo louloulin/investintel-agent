@@ -1306,9 +1306,1134 @@ TODO/FIXME: 15+个
 - `mockito` - HTTP mocking
 - `rstest` - 参数化测试
 
+### D. 依赖分析和技术栈
+
+**直接依赖统计**: 18个核心依赖
+
+#### 核心依赖分类
+
+**异步运行时**:
+- `tokio` 1.49.0 - 异步运行时 (最新稳定版)
+- `async-trait` 0.1.89 - async trait支持
+- `futures` 0.3.31 - Future工具类
+
+**序列化**:
+- `serde` 1.0.228 - 序列化框架
+- `serde_json` 1.0.149 - JSON支持
+
+**错误处理**:
+- `anyhow` 1.0.100 - 通用错误类型
+- `thiserror` 2.0.17 - 错误derive宏
+
+**HTTP/WebSocket**:
+- `reqwest` 0.12.28 - HTTP客户端
+- `tokio-tungstenite` 0.23.1 - WebSocket异步实现
+
+**加密**:
+- `hmac` 0.12.1 - HMAC签名
+- `sha2` 0.10.9 - SHA-2哈希
+- `base64` 0.22.1 - Base64编码
+- `hex` 0.4.3 - 十六进制编码
+
+**日志**:
+- `tracing` 0.1.44 - 结构化日志
+- `tracing-appender` 0.2.4 - 日志追加器
+- `tracing-subscriber` 0.3.22 - 日志订阅者
+
+**交易相关**:
+- `rand` 0.8.5 - 随机数生成
+
+**时间**:
+- `chrono` 0.4.42 - 日期时间处理
+
+**UUID**:
+- `uuid` 1.19.0 - 唯一标识符
+
+#### SDK依赖
+- `claude-agent-sdk` 0.1.0 (本地路径依赖)
+
+#### 子模块依赖
+- `partnership` 0.1.0 (本地路径依赖)
+
+**并发原语统计**:
+- `Arc<T>` 使用: ~85次
+- `Mutex<T>` 使用: ~40次
+- `RwLock<T>` 使用: ~45次
+
+**公共类型统计**:
+- 329个 `derive` 宏使用
+- 大量的公共struct和enum
+
+**异步函数统计**:
+- 41个公共async函数
+
+**TODO文件**: 7个文件包含TODO/FIXME
+
+### E. 生产部署检查清单
+
+#### Phase 1: 代码质量与安全 ✅
+
+##### 1.1 安全审计
+- [ ] **依赖安全扫描**
+  ```bash
+  cargo install cargo-audit
+  cargo audit
+  ```
+  目标: 0个已知漏洞
+
+- [ ] **Unsafe代码审计**
+  - 审计所有12个unsafe块
+  - 添加详细的Safety文档注释
+  - 验证内存安全性保证
+
+- [ ] **FFI边界检查**
+  - 检查所有FFI调用
+  - 验证参数验证
+  - 确保错误传播
+
+##### 1.2 代码质量
+- [ ] **移除所有panic点**
+  目标: unwrap/expect <50个 (当前389个)
+
+  策略:
+  1. 交易模块优先 (最高风险)
+  2. 数据获取模块
+  3. Agent执行逻辑
+  4. 其他模块
+
+- [ ] **错误处理完善**
+  ```rust
+  // 不好的做法 ❌
+  let price = data.get("price").unwrap();
+
+  // 好的做法 ✅
+  let price = data.get("price")
+      .ok_or_else(|| InvestError::MissingField("price".to_string()))?;
+  ```
+
+- [ ] **输入验证**
+  - 使用 `validator` crate
+  - 所有用户输入验证
+  - 股票代码格式验证
+  - 数值范围验证
+
+##### 1.3 金融特定验证
+- [ ] **精度测试**
+  - 使用 `rust_decimal` 进行精确计算
+  - 测试四舍五入行为
+  - 验证货币转换
+
+- [ ] **幂等性测试**
+  - 交易端点幂等性
+  - 重试安全性验证
+
+- [ ] **并发安全**
+  - 数据竞争检测 (`cargo +nightly test -- -Ztest-threads=1`)
+  - 死锁检测
+  - 状态一致性验证
+
+#### Phase 2: 测试与验证 🧪
+
+##### 2.1 测试覆盖率
+- [ ] **单元测试** 目标: >85%
+  ```bash
+  cargo install cargo-tarpaulin
+  cargo tarpaulin --out Xml
+  ```
+
+- [ ] **集成测试**
+  - 完整的端到端场景
+  - 外部依赖mock (使用 `mockito`)
+
+- [ ] **属性测试**
+  ```rust
+  // 使用proptest
+  use proptest::prelude::*;
+
+  proptest! {
+      #[test]
+      fn test_kelly_formula(win_rate in 0.0..1.0, avg_win in 1.0..1000.0) {
+          let kelly = calculate_kelly(win_rate, avg_win, 50.0);
+          prop_assert!(kelly >= 0.0 && kelly <= 1.0);
+      }
+  }
+  ```
+
+##### 2.2 性能测试
+- [ ] **基准测试** (使用 `criterion`)
+  ```rust
+  // benches/kelly_bench.rs
+  use criterion::{black_box, criterion_group, criterion_main, Criterion};
+
+  fn benchmark_kelly(c: &mut Criterion) {
+      c.bench_function("kelly_calculation", |b| {
+          b.iter(|| calculate_kelly(
+              black_box(0.6),
+              black_box(100.0),
+              black_box(50.0)
+          ))
+      });
+  }
+
+  criterion_group!(benches, benchmark_kelly);
+  criterion_main!(benches);
+  ```
+
+- [ ] **负载测试**
+  - 并发用户测试
+  - 峰值QPS测试
+  - 内存泄漏检测
+
+##### 2.3 混沌测试
+- [ ] 网络故障注入
+- [ ] API延迟模拟
+- [ ] 服务重启测试
+
+#### Phase 3: 可观测性 📊
+
+##### 3.1 结构化日志
+- [ ] **日志框架初始化**
+  ```rust
+  use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
+  use tracing_opentelemetry::OpenTelemetryLayer;
+
+  fn init_telemetry() {
+      let tracer = opentelemetry_jaeger::new_pipeline()
+          .with_service_name("investintel-agent")
+          .install_simple()
+          .unwrap();
+
+      let telemetry_layer = OpenTelemetryLayer::new(tracer);
+
+      tracing_subscriber::registry()
+          .with(telemetry_layer)
+          .with(tracing_subscriber::fmt::layer())
+          .with(tracing_subscriber::EnvFilter::from_default_env())
+          .init();
+  }
+  ```
+
+- [ ] **日志规范**
+  - ERROR/WARN: 罕见且可操作
+  - INFO: 操作性事件
+  - DEBUG: 开发调试信息
+  - 避免使用 `println!`
+
+- [ ] **敏感信息脱敏**
+  ```rust
+  // 错误 ❌
+  error!(password = %user_password, "Login failed");
+
+  // 正确 ✅
+  error!(user_id = %user.id, "Login failed");
+  ```
+
+##### 3.2 Metrics收集
+- [ ] **Prometheus集成**
+  ```toml
+  [dependencies]
+  prometheus = "0.13"
+  ```
+
+  ```rust
+  use prometheus::{Counter, Histogram, IntGauge};
+
+  lazy_static! {
+      static ref REQUESTS_TOTAL: Counter = register_counter!(
+          "api_requests_total",
+          "Total number of API requests"
+      ).unwrap();
+
+      static ref REQUEST_DURATION: Histogram = register_histogram!(
+          "api_request_duration_seconds",
+          "API request duration in seconds"
+      ).unwrap();
+  }
+
+  // 使用
+  REQUESTS_TOTAL.inc();
+  REQUEST_DURATION.observe(duration.as_secs_f64());
+  ```
+
+- [ ] **业务指标**
+  - 交易数量/成功率/失败率
+  - 分析延迟
+  - 数据源可用性
+  - 风险预警触发次数
+
+##### 3.3 分布式追踪
+- [ ] **OpenTelemetry追踪**
+  ```toml
+  [dependencies]
+  opentelemetry = "0.20"
+  opentelemetry-jaeger = "0.21"
+  tracing-opentelemetry = "0.21"
+  ```
+
+- [ ] **请求追踪**
+  - Correlation ID传递
+  - 跨服务追踪
+  - 数据库查询追踪
+
+#### Phase 4: 配置与密钥管理 🔐
+
+##### 4.1 配置系统
+- [ ] **类型安全配置**
+  ```toml
+  [dependencies]
+  config = "0.13"
+  serde_yaml = "0.9"
+  ```
+
+  ```rust
+  #[derive(Debug, Clone, serde::Deserialize)]
+  pub struct AppConfig {
+      pub server: ServerConfig,
+      pub database: DatabaseConfig,
+      pub trading: TradingConfig,
+      pub risk: RiskConfig,
+  }
+
+  impl AppConfig {
+      pub fn load() -> Result<Self> {
+          let env = std::env::var("APP_ENV").unwrap_or_else(|_| "development".to_string());
+          let config_path = format!("config/{}.yaml", env);
+          let contents = std::fs::read_to_string(config_path)?;
+          Ok(serde_yaml::from_str(&contents)?)
+      }
+  }
+  ```
+
+- [ ] **配置验证**
+  - 启动时验证所有必需配置
+  - 类型检查
+  - 范围验证
+
+##### 4.2 密钥管理
+- [ ] **使用AWS KMS / HashiCorp Vault**
+  ```toml
+  [dependencies]
+  aws-config = "1.0"
+  aws-sdk-kms = "1.0"
+  aws-types = "1.0"
+  ```
+
+  ```rust
+  use aws_sdk_kms::{Client, types::DecryptRequest};
+
+  async fn get_api_key(key_id: &str) -> Result<String> {
+      let config = aws_config::load_from_env().await;
+      let client = Client::new(&config);
+
+      let encrypted_key = std::fs::read("secrets/api_key.enc")?;
+
+      let req = DecryptRequest::builder()
+          .ciphertext_blob(encrypted_key)
+          .key_id(key_id)
+          .build();
+
+      let resp = client.decrypt(req).await?;
+      Ok(String::from_utf8(resp.plaintext.unwrap())?)
+  }
+  ```
+
+- [ ] **密钥轮换**
+  - 每90天轮换API密钥
+  - 自动化轮换流程
+  - 轮换通知机制
+
+- [ ] **使用secrecy crate**
+  ```toml
+  secrecy = { version = "0.8", features = ["serde"] }
+  ```
+
+  ```rust
+  use secrecy::{Secret, ExposeSecret};
+
+  pub struct ApiConfig {
+      pub api_key: Secret<String>,
+      pub webhook_secret: Secret<String>,
+  }
+  ```
+
+#### Phase 5: 部署基础设施 🚀
+
+##### 5.1 容器化
+- [ ] **多阶段Docker构建**
+  ```dockerfile
+  # Dockerfile
+  FROM rust:1.75 as builder
+
+  WORKDIR /app
+  COPY Cargo.toml Cargo.lock ./
+  COPY src ./src
+  COPY partnership ./partnership
+
+  RUN cargo build --release
+
+  FROM debian:bookworm-slim
+
+  RUN apt-get update && apt-get install -y \
+      ca-certificates \
+      && rm -rf /var/lib/apt/lists/*
+
+  COPY --from=builder /app/target/release/invest-cli /usr/local/bin/
+  COPY --from=builder /app/target/release/partnership-demo /usr/local/bin/
+
+  EXPOSE 8080
+  CMD ["invest-cli"]
+  ```
+
+- [ ] **镜像安全扫描**
+  ```bash
+  docker scan investintel:latest
+  ```
+
+- [ ] **最小化镜像大小**
+  - 使用 distroless镜像
+  - 移除不必要的依赖
+  - 目标: <100MB
+
+##### 5.2 Kubernetes部署
+- [ ] **资源限制**
+  ```yaml
+  apiVersion: v1
+  kind: Pod
+  metadata:
+    name: investintel-agent
+  spec:
+    containers:
+    - name: investintel
+      resources:
+        requests:
+          memory: "256Mi"
+          cpu: "250m"
+        limits:
+          memory: "512Mi"
+          cpu: "500m"
+  ```
+
+- [ ] **健康检查**
+  ```yaml
+  livenessProbe:
+    httpGet:
+      path: /health
+      port: 8080
+    initialDelaySeconds: 30
+    periodSeconds: 10
+
+  readinessProbe:
+    httpGet:
+      path: /ready
+      port: 8080
+    initialDelaySeconds: 5
+    periodSeconds: 5
+  ```
+
+- [ ] **优雅关闭**
+  ```rust
+  use tokio::signal;
+
+  async fn graceful_shutdown() {
+      let ctrl_c = async {
+      signal::ctrl_c()
+          .await
+          .expect("failed to install Ctrl+C handler");
+      };
+
+      #[cfg(unix)]
+      let terminate = async {
+          signal::unix::signal(signal::unix::SignalKind::terminate())
+              .expect("failed to install signal handler")
+              .recv()
+              .await
+              .expect("failed to receive signal");
+      };
+
+      tokio::select! {
+      _ = ctrl_c => {},
+      _ = terminate => {},
+      }
+
+      println!("Shutting down gracefully...");
+      // 清理资源...
+  }
+  ```
+
+#### Phase 6: 监控与告警 🚨
+
+##### 6.1 告警规则
+- [ ] **Grafana仪表板配置**
+  - 系统资源监控
+  - 业务指标监控
+  - 错误率监控
+
+- [ ] **告警规则** (Prometheus Alertmanager)
+  ```yaml
+  groups:
+  - name: api_alerts
+    rules:
+    - alert: HighErrorRate
+      expr: rate(api_errors_total[5m]) > 0.05
+      for: 2m
+      annotations:
+        summary: "API error rate too high"
+
+  - alert: HighLatency
+    expr: histogram_quantile(0.95, api_latency_seconds) > 2
+    for: 5m
+    annotations:
+      summary: "API latency P95 exceeds 2s"
+  ```
+
+##### 6.2 日志聚合
+- [ ] **ELK Stack集成**
+  - Elasticsearch集群
+  - Logstash收集器
+  - Kibana可视化
+
+- [ ] **Loki替代方案**
+  - 更轻量级
+  - 与Grafana更好集成
+
+#### Phase 7: 高可用与灾难恢复 🛡️
+
+##### 7.1 数据库策略
+- [ ] **连接池配置**
+  ```toml
+  [dependencies]
+  sqlx = { version = "0.7", features = ["runtime-tokio", "sqlite"] }
+  ```
+
+  ```rust
+  use sqlx::sqlite::SqlitePoolOptions;
+
+  let pool = SqlitePoolOptions::new()
+      .max_connections(10)
+      .connect(&database_url)
+      .await?;
+  ```
+
+- [ ] **备份策略**
+  - 每日自动备份
+  - 跨区域复制
+  - 备份恢复测试
+
+##### 7.2 灾难恢复
+- [ ] **备份与恢复流程文档**
+- [ ] **灾难恢复演练** (每季度)
+- [ ] **RTO/RLO目标**
+  - RTO (恢复时间目标): <1小时
+  - RPO (恢复点目标): <5分钟数据丢失
+
+### F. 回测系统架构设计
+
+#### F.1 架构层次
+
+参考 [Multi-layer backtesting platform architecture](https://eveince.medium.com/the-backtesting-platform-the-architecture-and-its-requirements-6d710dded956):
+
+```
+┌─────────────────────────────────────────┐
+│   用户界面层 (CLI/Web API)              │
+├─────────────────────────────────────────┤
+│   策略定义层                              │
+│   - 策略配置                              │
+│   - 参数设置                              │
+├─────────────────────────────────────────┤
+│   数据获取层                              │
+│   - 历史数据加载                          │
+│   - 数据清洗                              │
+│   - 数据存储                              │
+├─────────────────────────────────────────┤
+│   回测引擎层                              │
+│   - 事件循环                              │
+│   - 订单模拟                              │
+│   - 滑点计算                              │
+├─────────────────────────────────────────┤
+│   分析层                                  │
+│   - 性能指标计算                          │
+│   - 风险分析                              │
+│   - 报告生成                              │
+├─────────────────────────────────────────┤
+│   数据存储层                              │
+│   - 时序数据库 (QuestDB)                  │
+│   - 关系数据库 (PostgreSQL)               │
+└─────────────────────────────────────────┘
+```
+
+#### F.2 核心组件
+
+**1. 数据管理器**
+```rust
+pub struct DataManager {
+    db: Arc<DbConnection>,
+    cache: Arc<RwLock<HashMap<String, Vec<OHLCV>>>>,
+}
+
+impl DataManager {
+    pub async fn load_historical_data(
+        &self,
+        symbol: &str,
+        start: DateTime<Utc>,
+        end: DateTime<Utc>,
+    ) -> Result<Vec<OHLCV>> {
+        // 从缓存或数据库加载
+        if let Some(cached) = self.cache.read().await.get(symbol) {
+            return Ok(cached.clone());
+        }
+
+        // 从数据源获取
+        let data = self.fetch_from_source(symbol, start, end).await?;
+
+        // 更新缓存
+        self.cache.write().await.insert(symbol.to_string(), data.clone());
+
+        Ok(data)
+    }
+}
+```
+
+**2. 回测引擎**
+```rust
+pub struct BacktestEngine {
+    data: Vec<OHLCV>,
+    strategy: Box<dyn Strategy>,
+    portfolio: Portfolio,
+    metrics: BacktestMetrics,
+}
+
+impl BacktestEngine {
+    pub fn run(&mut self) -> Result<BacktestResult> {
+        for bar in &self.data {
+            // 生成信号
+            let signals = self.strategy.generate_signals(bar)?;
+
+            // 执行交易
+            for signal in signals {
+                self.execute_trade(signal, bar)?;
+            }
+
+            // 更新组合
+            self.portfolio.update(bar.close, bar.timestamp)?;
+        }
+
+        Ok(self.calculate_results())
+    }
+}
+```
+
+**3. 性能分析器**
+```rust
+pub struct PerformanceAnalyzer {
+    returns: Vec<f64>,
+    benchmark_returns: Vec<f64>,
+}
+
+impl PerformanceAnalyzer {
+    pub fn calculate_sharpe_ratio(&self) -> f64 {
+        let excess_returns: Vec<f64> = self.returns.iter()
+            .zip(self.benchmark_returns.iter())
+            .map(|(r, b)| r - b)
+            .collect();
+
+        let mean = mean(&excess_returns);
+        let std_dev = standard_deviation(&excess_returns);
+
+        if std_dev == 0.0 {
+            return 0.0;
+        }
+
+        (mean / std_dev) * (365.0_f64).sqrt()
+    }
+
+    pub fn calculate_max_drawdown(&self) -> f64 {
+        let mut peak = self.returns[0];
+        let mut max_dd = 0.0;
+        let mut running_sum = 0.0;
+
+        for &return_rate in &self.returns {
+            running_sum += return_rate;
+            peak = peak.max(running_sum);
+            let drawdown = (peak - running_sum) / peak;
+            max_dd = max_dd.max(drawdown);
+        }
+
+        max_dd
+    }
+}
+```
+
+### G. 风险管理系统设计
+
+参考 [Real-time Risk Management](https://www.stt-software.com/solutions/real-time-risk-management):
+
+#### G.1 实时风险监控架构
+
+```
+┌─────────────────────────────────────────┐
+│   数据流层                              │
+│   - 实时价格流                          │
+│   - 订单流                              │
+│   - 持仓流                              │
+├─────────────────────────────────────────┤
+│   风险计算引擎                          │
+│   - 实时VaR计算                         │
+│   - 敞口暴露计算                        │
+│   - 杠益计算                            │
+├─────────────────────────────────────────┤
+│   风险规则引擎                          │
+│   - 仓位限制检查                        │
+│   - 止损检查                            │
+│   - 止盈检查                            │
+├─────────────────────────────────────────┤
+│   告警系统                              │
+│   - 实时告警                            │
+│   - 邮件通知                            │
+│   - PagerDuty集成                       │
+├─────────────────────────────────────────┤
+│   执行引擎                              │
+│   - 自动平仓                            │
+│   - 订单拒绝                            │
+│   - 紧急停止                            │
+└─────────────────────────────────────────┘
+```
+
+#### G.2 核心组件实现
+
+**1. 实时VaR计算器**
+```rust
+pub struct RealTimeVaRCalculator {
+    window_size: usize,
+    confidence_level: f64,
+    prices: Arc<RwLock<VecDeque<f64>>>,
+}
+
+impl RealTimeVaRCalculator {
+    pub fn calculate_var(&self, position_value: f64) -> f64 {
+        let prices = self.prices.read().unwrap();
+        let returns: Vec<f64> = prices.iter()
+            .zip(prices.iter().skip(1))
+            .map(|(p1, p2)| (p2 - p1) / p1)
+            .collect();
+
+        if returns.len() < self.window_size {
+            return 0.0; // 数据不足
+        }
+
+        // 使用历史模拟法
+        let sorted_returns = {
+            let mut sorted = returns.clone();
+            sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            sorted
+        };
+
+        let percentile = (1.0 - self.confidence_level) * sorted_returns.len() as f64;
+        let var_index = percentile.floor() as usize;
+
+        position_value * sorted_returns[var_index]
+    }
+}
+```
+
+**2. 风险规则引擎**
+```rust
+pub struct RiskRuleEngine {
+    rules: Vec<Box<dyn RiskRule>>,
+}
+
+pub trait RiskRule: Send + Sync {
+    fn check(&self, context: &RiskContext) -> RiskDecision;
+}
+
+#[async_trait]
+impl RiskRule for PositionLimitRule {
+    fn check(&self, context: &RiskContext) -> RiskDecision {
+        let total_exposure = context.portfolio.total_exposure();
+
+        if total_exposure > self.max_position_size {
+            return RiskDecision::Reject {
+                reason: format!("Position limit exceeded: {} > {}",
+                    total_exposure, self.max_position_size),
+                severity: Severity::High,
+            };
+        }
+
+        RiskDecision::Allow
+    }
+}
+
+impl RiskRuleEngine {
+    pub async fn evaluate(&self, context: &RiskContext) -> RiskDecision {
+        for rule in &self.rules {
+            let decision = rule.check(context).await;
+            if let RiskDecision::Reject { .. } = decision {
+                return decision;
+            }
+        }
+
+        RiskDecision::Allow
+    }
+}
+```
+
+**3. 紧急停止管理器**
+```rust
+pub struct EmergencyStopManager {
+    active_stops: Arc<RwLock<HashSet<EmergencyStopType>>>,
+    order_manager: Arc<OrderManager>,
+    notification_service: Arc<NotificationService>,
+}
+
+impl EmergencyStopManager {
+    pub async fn trigger_stop(&self, stop_type: EmergencyStopType) -> Result<()> {
+        let mut stops = self.active_stops.write().await;
+        stops.insert(stop_type.clone());
+
+        // 执行紧急操作
+        match stop_type {
+            EmergencyStopType::DailyLossLimit { .. } => {
+                self.order_manager.close_all_positions().await?;
+                self.notification_service.send_alert(
+                    "Daily loss limit reached, all positions closed"
+                ).await?;
+            }
+            EmergencyStopType::TechnicalError { .. } => {
+                self.order_manager.cancel_pending_orders().await?;
+            }
+        }
+
+        Ok(())
+    }
+
+    pub async fn is_stop_active(&self, stop_type: &EmergencyStopType) -> bool {
+        let stops = self.active_stops.read().await;
+        stops.contains(stop_type)
+    }
+}
+```
+
+### H. 投资组合管理系统设计
+
+参考 [Designing an Asset Management System](https://medium.com/@srnarayanaa/designing-an-asset-management-system-85d9548860fc):
+
+#### H.1 系统架构
+
+```
+┌─────────────────────────────────────────┐
+│   客户端层                              │
+│   - Web Dashboard                      │
+│   - Mobile App                         │
+│   - API                                │
+├─────────────────────────────────────────┤
+│   投资组合服务层                         │
+│   - 组合创建                            │
+│   - 调优引擎                            │
+│   - 再平衡                              │
+├─────────────────────────────────────────┤
+│   分析引擎层                             │
+│   - 因子分析                            │
+│   - 风险分析                            │
+│   - 归因分析                            │
+├─────────────────────────────────────────┤
+│   数据层                                │
+│   - 市场数据                            │
+│   - 基本面数据                          │
+│   - 持仓数据                            │
+├─────────────────────────────────────────┤
+│   执行层                                │
+│   - 订单路由                            │
+│   - 智能执行                            │
+│   - 交易确认                            │
+└─────────────────────────────────────────┘
+```
+
+#### H.2 核心功能实现
+
+**1. 投资组合构建器**
+```rust
+pub struct PortfolioBuilder {
+    assets: Vec<Asset>,
+    constraints: PortfolioConstraints,
+    optimizer: Box<dyn PortfolioOptimizer>,
+}
+
+impl PortfolioBuilder {
+    pub fn build(&mut self) -> Result<Portfolio> {
+        // 优化资产配置
+        let weights = self.optimizer.optimize(
+            &self.assets,
+            &self.constraints,
+        )?;
+
+        // 验证约束
+        self.validate_constraints(&weights)?;
+
+        // 构建投资组合
+        Ok(Portfolio::new(self.assets.clone(), weights))
+    }
+
+    fn validate_constraints(&self, weights: &[f64]) -> Result<()> {
+        // 检查权重总和
+        let sum: f64 = weights.iter().sum();
+        if (sum - 1.0).abs() > 0.01 {
+            bail!("Weights must sum to 1.0, got {}", sum);
+        }
+
+        // 检查单个资产权重限制
+        for &weight in weights {
+            if weight < 0.0 || weight > 1.0 {
+                bail!("Invalid weight: {}", weight);
+            }
+        }
+
+        // 检查行业集中度
+        self.check_sector_concentration(weights)?;
+
+        Ok(())
+    }
+}
+```
+
+**2. 再平衡引擎**
+```rust
+pub struct RebalancingEngine {
+    portfolio: Arc<RwLock<Portfolio>>,
+    target_weights: HashMap<String, f64>,
+    threshold: f64,
+    trading_service: Arc<dyn TradingService>,
+}
+
+impl RebalancingEngine {
+    pub async fn check_and_rebalance(&self) -> Result<RebalanceReport> {
+        let portfolio = self.portfolio.read().await;
+        let current_weights = portfolio.calculate_weights();
+
+        // 计算偏离度
+        let deviations = self.calculate_deviations(&current_weights, &self.target_weights);
+
+        let max_deviation = deviations.values().fold(0.0, |a, &b| a.max(b));
+
+        if max_deviation < self.threshold {
+            return Ok(RebalanceReport::NotRequired);
+        }
+
+        // 计算调整交易
+        let trades = self.calculate_trades(&current_weights, &self.target_weights)?;
+
+        // 执行交易
+        for trade in trades {
+            self.trading_service.execute_trade(trade).await?;
+        }
+
+        Ok(RebalanceReport::Executed { trades })
+    }
+}
+```
+
+### I. 微服务通信模式
+
+参考 [Ultimate Guide to Microservices with Rust](https://www.rapidinnovation.io/post/building-microservices-with-rust-architectures-and-best-practices):
+
+#### I.1 通信模式选择
+
+**同步通信 (gRPC)**
+- 适用场景: 内部服务间调用，需要强类型
+- 优点: 类型安全、高性能、双向流
+- 缺点: 紧耦合、阻塞调用
+
+```rust
+// protos/service.proto
+service PortfolioService {
+    rpc GetPortfolio(GetPortfolioRequest) returns (PortfolioResponse);
+    rpc Rebalance(RebalanceRequest) returns (RebalanceResponse);
+}
+
+// Rust实现
+use tonic::{Request, Response, Status};
+
+pub struct PortfolioServiceImpl {
+    portfolio_manager: Arc<PortfolioManager>,
+}
+
+#[tonic::async_trait]
+impl PortfolioService for PortfolioServiceImpl {
+    async fn get_portfolio(
+        &self,
+        request: Request<GetPortfolioRequest>,
+    ) -> Result<Response<PortfolioResponse>, Status> {
+        let portfolio = self.portfolio_manager
+            .get_portfolio(request.into_inner().id)
+            .await
+            .map_err(|e| Status::not_found(e.to_string()))?;
+
+        Ok(Response::new(portfolio.into_response()))
+    }
+}
+```
+
+**异步通信 (消息队列)**
+- 适用场景: 事件通知、异步处理
+- 优点: 解耦、可靠性高、可扩展
+- 缺点: 复杂度高、最终一致性
+
+```rust
+use tokio::sync::mpsc;
+use serde::{Serialize, Deserialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum MarketEvent {
+    PriceUpdate { symbol: String, price: f64 },
+    TradeExecuted { order_id: String, symbol: String },
+    RiskAlert { level: RiskLevel, message: String },
+}
+
+pub struct EventBus {
+    senders: Arc<RwLock<HashMap<String, mpsc::Sender<MarketEvent>>>>,
+    receivers: Arc<RwLock<HashMap<String, Vec<mpsc::Receiver<MarketEvent>>>>>,
+}
+
+impl EventBus {
+    pub async fn publish(&self, topic: &str, event: MarketEvent) -> Result<()> {
+        let senders = self.senders.read().await;
+        if let Some(sender) = senders.get(topic) {
+            sender.send(event).await?;
+        }
+        Ok(())
+    }
+
+    pub async fn subscribe(&self, topic: &str) -> mpsc::Receiver<MarketEvent> {
+        let mut senders = self.senders.write().await;
+        let (tx, rx) = mpsc::channel(1000);
+        senders.insert(topic.to_string(), tx);
+
+        let mut receivers = self.receivers.write().await;
+        receivers.entry(topic.to_string()).or_default().push(rx);
+
+        // 注意: 这里需要更复杂的处理来返回接收者
+        // 实际实现中需要不同的方法
+        panic!("This is a simplified example")
+    }
+}
+```
+
+**混合模式**
+- 结合gRPC和消息队列的优点
+- gRPC用于同步查询
+- 消息队列用于事件通知
+
+#### I.2 服务网格集成
+```toml
+[dependencies]
+tonic = "0.11"
+tonic-build = "0.11"
+tower = "0.4"
+hyper = "0.14"
+tokio-stream = "0.1"
+```
+
+```rust
+use tower::{Service, ServiceBuilder, ServiceExt};
+use tonic::transport::Channel;
+
+async fn create_client() -> Result<PortfolioServiceClient<Channel>> {
+    let channel = Channel::from_static("http://localhost:50051");
+    let client = PortfolioServiceClient::new(channel);
+
+    Ok(client)
+}
+```
+
+### J. 实施路线图详细分解
+
+#### J.1 Week 1-2: 安全和稳定性
+
+**Day 1-2: 安全基础设施**
+- [ ] 设置AWS KMS / Vault
+- [ ] 迁移所有API密钥
+- [ ] 实现secrecy包装
+- [ ] 添加输入验证
+
+**Day 3-4: 错误处理**
+- [ ] 设计错误类型体系
+- [ ] 替换前100个unwrap
+- [ ] 添加错误恢复逻辑
+- [ ] 编写错误处理测试
+
+**Day 5-7: 性能优化**
+- [ ] 替换std::sync为tokio::sync
+- [ ] 引入deadpool连接池
+- [ ] 优化clone操作
+- [ ] 性能基准测试
+
+**Day 8-10: TODO完成**
+- [ ] OKX订单监控实现
+- [ ] OKX订单取消实现
+- [ ] OKX平仓逻辑实现
+- [ ] 风险检查逻辑实现
+
+#### J.2 Week 3-4: 架构重构
+
+**Day 11-14: Agent编排**
+- [ ] 定义Agent trait
+- [ ] 实现动态路由
+- [ ] 实现Prompt Chaining
+- [ ] 实现Self-Consistency
+- [ ] 集成测试
+
+**Day 15-18: 事件驱动**
+- [ ] 定义领域事件
+- [ ] 实现事件总线
+- [ ] 事件持久化
+- [ ] CQRS实现
+- [ ] 集成测试
+
+**Day 19-21: 分层架构**
+- [ ] 定义各层接口
+- [ ] 重构presentation层
+- [ ] 重构application层
+- [ ] 重构domain层
+- [ ] 重构infrastructure层
+
+#### J.3 Week 5: 可观测性
+
+**Day 22-24: 日志和追踪**
+- [ ] 初始化tracing框架
+- [ ] 添加结构化日志
+- [ ] OpenTelemetry集成
+- [ ] 日志聚合配置
+
+**Day 25-28: Metrics和告警**
+- [ ] Prometheus集成
+- [ ] 业务指标定义
+- [ ] Grafana仪表板
+- [ ] 告警规则配置
+- [ ] PagerDuty集成
+
+#### J.4 Week 6: 测试和文档
+
+**Day 29-33: 测试**
+- [ ] 单元测试补充到85%+
+- [ ] 集成测试套件
+- [ ] 属性测试
+- [ ] 性能基准测试
+- [ ] 混沌测试
+
+**Day 34-35: 文档**
+- [ ] API文档 (docs.rs)
+- [ ] 架构文档
+- [ ] 部署指南
+- [ ] 运维手册
+
+**Day 36-42: 验收和优化**
+- [ ] 全系统集成测试
+- [ ] 性能调优
+- [ ] 安全审计
+- [ ] 生产部署演练
+- [ ] 用户验收测试
+
 ---
 
-**文档版本**: 9.1 (Comprehensive Edition)
+**文档版本**: 9.2 (Ultra Comprehensive Edition)
 **最后更新**: 2026-01-12
 **维护者**: InvestIntel开发团队
 **审核状态**: 待审核
