@@ -41,9 +41,11 @@ pub mod munger_framework;
 pub mod assistant;
 pub mod market_data;
 pub mod parallel_data;
+pub mod intelligent_agent;
 
 // Re-export commonly used types
 pub use assistant::InvestmentAssistant;
+pub use intelligent_agent::{IntelligentInvestmentAgent, Intent, AnalysisStrategy, StrategyType};
 pub use value_investment::ValueInvestmentAgent;
 pub use portfolio_manager::PortfolioManagerAgent;
 pub use trading_advisor::TradingAdvisorAgent;
