@@ -252,7 +252,9 @@ impl EmergencyStopReason {
     pub fn should_close_positions(&self) -> bool {
         matches!(
             self,
-            EmergencyStopReason::MarginCall | EmergencyStopReason::ManualStop
+            EmergencyStopReason::DailyLossLimitReached
+                | EmergencyStopReason::MarginCall
+                | EmergencyStopReason::ManualStop
         )
     }
 

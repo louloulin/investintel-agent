@@ -413,6 +413,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    #[ignore = "Requires Yahoo Finance API access"]
     async fn test_market_data_provider() {
         let provider = MarketDataProvider::new();
 
@@ -427,6 +428,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "Requires Yahoo Finance API access"]
     async fn test_cache_functionality() {
         let provider = MarketDataProvider::with_cache_ttl(MarketDataProvider::new(), 10);
 

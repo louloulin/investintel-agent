@@ -387,6 +387,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    #[ignore = "Requires Yahoo Finance API access"]
     async fn test_value_investment_agent() {
         let agent = ValueInvestmentAgent::new();
 

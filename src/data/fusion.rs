@@ -588,7 +588,7 @@ mod tests {
         println!("✅ Cache operations test passed");
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
     async fn test_source_stats() {
         let engine = DataFusionEngine::new()
             .add_source(Box::new(YahooDataSource::new()));

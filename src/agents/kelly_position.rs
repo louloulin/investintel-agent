@@ -430,8 +430,10 @@ mod tests {
         let agent = KellyPositionAgent::new();
 
         // 测试基础Kelly计算
+        // Kelly = (b*p - q) / b, 其中 b=100/50=2, p=0.6, q=0.4
+        // Kelly = (2*0.6 - 0.4) / 2 = 0.8/2 = 0.4
         let kelly = agent.calculate_kelly(0.6, 100.0, 50.0);
-        assert!((kelly - 0.2).abs() < 0.01); // (2*0.6 - 0.4) / 2 = 0.2
+        assert!((kelly - 0.4).abs() < 0.01);
 
         // 测试负Kelly情况
         let kelly_negative = agent.calculate_kelly(0.4, 100.0, 100.0);

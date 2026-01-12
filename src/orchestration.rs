@@ -566,6 +566,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    #[ignore = "Requires Yahoo Finance API access"]
     async fn test_quick_value_analysis() {
         let orchestrator = InvestmentOrchestrator::new();
         let config = OrchestrationConfig::default();
@@ -581,6 +582,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "Requires Yahoo Finance API access"]
     async fn test_comprehensive_analysis() {
         let orchestrator = InvestmentOrchestrator::new();
         let config = OrchestrationConfig::default();
@@ -596,6 +598,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "Requires Yahoo Finance API access"]
     async fn test_dividend_analysis() {
         let orchestrator = InvestmentOrchestrator::new();
         let config = OrchestrationConfig::default();
@@ -610,6 +613,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "Requires Yahoo Finance API access"]
     async fn test_orchestration_config() {
         let config = OrchestrationConfig {
             enable_tracing: false,

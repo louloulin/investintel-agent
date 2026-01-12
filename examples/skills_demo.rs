@@ -24,7 +24,7 @@ async fn main() -> Result<()> {
 
     // 加载Skills
     println!("📚 加载Claude Skills...\n");
-    let count = executor.load_skills_from_project().await?;
+    let count = executor.load_skills_from_project()?;
     println!("✅ 成功加载{}个Skills\n", count);
 
     // 列出所有可用Skills
