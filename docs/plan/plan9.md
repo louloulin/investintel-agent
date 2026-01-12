@@ -1,9 +1,60 @@
-# Plan9 - 智能价值投资平台全面完善计划 (增强版)
+# Plan9 - 智能价值投资平台全面完善计划 (Skills-First架构版)
 
-**版本**: 9.1 (Comprehensive Edition)
+**版本**: 9.4 (Skills-Based Architecture Edition)
 **日期**: 2026-01-12
-**状态**: 🎯 **规划中**
-**核心**: 代码质量提升 + 架构优化 + 生产就绪 + 行业最佳实践
+**状态**: 🎯 **架构转型规划中**
+**核心**: Skills-First架构 + Agent简化 + 充分复用Claude Agent SDK + 生产就绪
+
+---
+
+## 🚨 **重大架构更新** (2026-01-12)
+
+基于Claude Agent SDK的Skills架构最佳实践,InvestIntel Agent将进行**Skills-First架构转型**:
+
+### 核心变化
+- ✅ **从硬编码Agent转型为Skills-First**: 领域知识从Agent代码迁移到Skills文件系统
+- ✅ **Agent简化85%**: Agent从~2000行简化到~300行,只保留协调逻辑
+- ✅ **渐进式加载**: 三层加载机制(Metadata→Instructions→Resources),token使用减少>50%
+- ✅ **动态扩展**: 新增能力无需修改代码,只需添加Skill目录
+- ✅ **充分复用SDK**: 100%复用Claude Agent SDK的SkillRegistry和编排系统
+
+### 为什么Skills-First?
+
+**Claude Code的成功经验**:
+- Claude Code使用Skills架构,实现代码领域的模块化专家系统
+- 文件系统作为知识库,支持无限扩展
+- Agent作为轻量级协调器,理解意图并动态加载Skills
+
+**投资分析领域的相似性**:
+- 投资分析包含多个专业领域(基本面、技术面、风险管理等)
+- 领域知识需要频繁更新和迭代
+- 需要灵活组合多个分析维度
+
+**架构优势**:
+```diff
+硬编码Agent架构:
+- Agent包含2000+行领域逻辑
+- 新增能力需要修改代码
+- 知识更新需要重新编译
+- 难以动态组合分析
+
+Skills-First架构:
++ Agent只含300行协调逻辑
++ 新增能力只需添加Skill目录
++ 知识更新只需修改Markdown
++ 灵活组合多个Skills
+```
+
+### 实施计划
+
+详见 **[Plan9 Skills转型完整方案](./plan9-skills-transformation.md)**
+
+- **Phase 1** (Week 1-2): Skills重构 - 将Agent逻辑迁移到Skills
+- **Phase 2** (Week 3): Agent简化 - 创建轻量级InvestmentOrchestratorAgent
+- **Phase 3** (Week 4): 渐进式加载优化 - 实现三层加载机制
+- **Phase 4** (Week 5-6): 高级特性 - Skills组合和动态扩展
+
+---
 
 ---
 
@@ -2434,6 +2485,180 @@ async fn create_client() -> Result<PortfolioServiceClient<Channel>> {
 ---
 
 **文档版本**: 9.2 (Ultra Comprehensive Edition)
+**最后更新**: 2026-01-12
+**维护者**: InvestIntel开发团队
+**审核状态**: 待审核
+
+## 🆕 附录K: Skills-First架构转型指南
+
+### K.1 架构对比
+
+#### 当前架构 (硬编码Agent)
+```
+用户请求 → InvestmentAssistant (2000+行逻辑)
+           ├─ ValueInvestmentAgent (500行)
+           ├─ PortfolioManagerAgent (400行)
+           └─ TradingAdvisorAgent (300行)
+               ↓
+           数据层
+```
+
+**问题**:
+- ❌ 领域逻辑硬编码,难以扩展
+- ❌ 新增能力需修改代码
+- ❌ 知识更新需重新编译
+- ❌ Token使用高(~15k/请求)
+
+#### 目标架构 (Skills-First)
+```
+用户请求 → InvestmentOrchestratorAgent (300行协调)
+           ↓ 动态加载
+           Skills文件系统
+           ├─ value-investment/SKILL.md
+           ├─ portfolio-management/SKILL.md
+           └─ technical-analysis/SKILL.md
+               ↓ 脚本执行
+           scripts/ + templates/
+               ↓
+           数据层
+```
+
+**优势**:
+- ✅ Agent轻量化(-85%代码)
+- ✅ Skills可扩展(添加目录即可)
+- ✅ 知识易更新(修改Markdown)
+- ✅ Token优化(-50%使用)
+
+### K.2 Skills目录结构
+
+```
+.claude/skills/
+├── value-investment/          # 价值投资分析
+│   ├── SKILL.md              # 必需: 元数据+指令
+│   ├── WORKFLOWS.md          # 工作流指南
+│   ├── REFERENCE.md          # 公式参考
+│   ├── templates/            # 估值模板
+│   │   ├── graham_dcf.json
+│   │   └── buffett_roic.json
+│   └── scripts/              # Python/R脚本
+│       ├── graham_value.py
+│       └── buffett_moat.py
+│
+├── portfolio-management/      # 投资组合管理
+│   ├── SKILL.md
+│   ├── WORKFLOWS.md
+│   ├── REFERENCE.md
+│   └── scripts/
+│       ├── optimize.py
+│       └── rebalance.py
+│
+└── ... (25+ skills)
+```
+
+### K.3 三层渐进式加载
+
+#### Level 1: Metadata (始终加载, ~100 tokens)
+```yaml
+---
+name: value-investment
+description: 价值投资分析专家(Graham-Buffett框架)。使用场景:用户询问股票价值、内在价值、安全边际时
+---
+```
+
+#### Level 2: Instructions (触发时加载, ~2-3k tokens)
+```markdown
+# Value Investment Skill
+
+## 快速开始
+当用户询问股票价值时:
+1. 运行 `scripts/graham_value.py` 计算内在价值
+2. 运行 `scripts/buffett_moat.py` 评估护城河
+3. 参考 `REFERENCE.md` 中的详细公式
+```
+
+#### Level 3: Resources (按需加载, 无token成本)
+- `REFERENCE.md`: 详细公式说明
+- `scripts/`: Python/R分析脚本
+- `templates/`: 估值模板
+
+### K.4 Agent简化示例
+
+#### 之前 (ValueInvestmentAgent, 500行)
+```rust
+pub struct ValueInvestmentAgent {
+    // 硬编码的Graham公式
+    fn calculate_intrinsic_value(&self, data: &FundamentalData) -> f64 {
+        let eps = data.eps;
+        let growth = data.growth_rate;
+        eps * (8.5 + 2.0 * growth)
+    }
+
+    // 硬编码的Buffett逻辑
+    fn calculate_roic(&self, data: &FundamentalData) -> f64 {
+        // 100+ 行计算逻辑
+    }
+
+    // 更多硬编码逻辑...
+}
+```
+
+#### 之后 (InvestmentOrchestratorAgent, 300行)
+```rust
+pub struct InvestmentOrchestratorAgent {
+    skill_registry: Arc<SkillRegistry>,
+    tool_executor: Arc<ToolExecutor>,
+}
+
+impl InvestmentOrchestratorAgent {
+    async fn analyze_value(&self, symbol: &str) -> Result<Analysis> {
+        // 1. 触发value-investment Skill
+        let skill = self.skill_registry.get_skill("value-investment").await?;
+
+        // 2. 执行Skill的脚本
+        let result = self.tool_executor
+            .run_python("scripts/graham_value.py", symbol)
+            .await?;
+
+        Ok(Analysis::from(result))
+    }
+}
+```
+
+### K.5 迁移清单
+
+#### Step 1: 创建Skills目录结构
+- [ ] `.claude/skills/value-investment/SKILL.md`
+- [ ] `.claude/skills/portfolio-management/SKILL.md`
+- [ ] `.claude/skills/technical-analysis/SKILL.md`
+
+#### Step 2: 迁移逻辑到Scripts
+- [ ] `value-investment/scripts/graham_value.py`
+- [ ] `value-investment/scripts/buffett_moat.py`
+- [ ] `portfolio-management/scripts/optimize.py`
+
+#### Step 3: 简化Agents
+- [ ] 删除ValueInvestmentAgent
+- [ ] 删除PortfolioManagerAgent
+- [ ] 创建InvestmentOrchestratorAgent
+
+#### Step 4: 更新测试
+- [ ] Skills独立测试
+- [ ] Agent协调测试
+- [ ] 集成测试
+
+### K.6 预期收益
+
+| 指标 | 当前 | 目标 | 改善 |
+|------|------|------|------|
+| Agent代码 | ~2000行 | ~300行 | -85% |
+| Token使用 | ~15k | ~7k | -53% |
+| 启动时间 | 2.5s | 0.3s | -88% |
+| 新增能力 | 修改代码 | 添加目录 | 效率+10x |
+| 知识更新 | 重新编译 | 修改Markdown | 效率+5x |
+
+---
+
+**文档版本**: 9.4 (Skills-Based Architecture Edition)
 **最后更新**: 2026-01-12
 **维护者**: InvestIntel开发团队
 **审核状态**: 待审核
