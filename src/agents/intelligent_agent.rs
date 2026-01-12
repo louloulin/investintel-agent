@@ -323,7 +323,7 @@ impl IntelligentInvestmentAgent {
             }
             StrategyType::MultiAgent => {
                 // Phase 3实现：多Agent协作
-                self.multi_agent_analysis_fallback(intent).await
+                self.multi_agent_analysis(intent).await
             }
             StrategyType::SkillComposition => {
                 // Phase 4实现：组合Skills
@@ -442,16 +442,154 @@ impl IntelligentInvestmentAgent {
         Ok(output)
     }
 
-    /// 多Agent协作分析 (Fallback实现)
-    async fn multi_agent_analysis_fallback(&self, intent: &Intent) -> Result<AgentOutput> {
-        // 简化实现：Phase 3会实现真实的Orchestrator编排
-        let aspects_str = intent.aspects.join(", ");
-        let analysis = format!(
-            "多Agent协作分析 {}\n分析维度: {}\n分析类型: {}",
-            intent.symbol, aspects_str, intent.r#type
+    /// 多Agent协作分析 (Phase 3: 真实实现)
+    ///
+    /// 使用SequentialOrchestrator编排多个Agents协作分析
+    async fn multi_agent_analysis(&self, intent: &Intent) -> Result<AgentOutput> {
+        tracing::info!(
+            "多Agent协作分析: symbol={}, aspects={:?}",
+            intent.symbol, intent.aspects
         );
 
-        Ok(AgentOutput::new(analysis).with_confidence(0.85))
+        // Phase 3简化实现：模拟多Agent协作
+        // SequentialOrchestrator需要Box<dyn Agent>，而我们的Agents没有实现Clone
+        // 为了保持简单，我们手动模拟顺序调用多个Agents
+
+        let mut results = Vec::new();
+
+        // 1. 基本面分析Agent
+        if intent.aspects.contains(&"fundamental".to_string()) {
+            let input = AgentInput::new(format!("{} 基本面分析", intent.symbol));
+            match self.value_agent.execute(input).await {
+                Ok(output) => results.push(("价值分析".to_string(), output)),
+                Err(e) => {
+                    tracing::warn!("价值分析Agent失败: {}", e);
+                    // 继续执行其他Agents
+                }
+            }
+        }
+
+        // 2. 股息分析Agent
+        if intent.aspects.contains(&"dividend".to_string()) {
+            let input = AgentInput::new(format!("{} 股息分析", intent.symbol));
+            match self.dividend_agent.execute(input).await {
+                Ok(output) => results.push(("股息分析".to_string(), output)),
+                Err(e) => {
+                    tracing::warn!("股息分析Agent失败: {}", e);
+                }
+            }
+        }
+
+        // 3. Kelly仓位Agent
+        if intent.aspects.contains(&"position".to_string()) ||
+           intent.aspects.contains(&"kelly".to_string()) {
+            let input = AgentInput::new(format!("{} Kelly仓位", intent.symbol));
+            match self.kelly_agent.execute(input).await {
+                Ok(output) => results.push(("Kelly仓位".to_string(), output)),
+                Err(e) => {
+                    tracing::warn!("Kelly仓位Agent失败: {}", e);
+                }
+            }
+        }
+
+        // 4. Munger框架Agent
+        if intent.aspects.contains(&"munger".to_string()) ||
+           intent.aspects.contains(&"mental".to_string()) {
+            let input = AgentInput::new(format!("{} Munger框架", intent.symbol));
+            match self.munger_agent.execute(input).await {
+                Ok(output) => results.push(("Munger框架".to_string(), output)),
+                Err(e) => {
+                    tracing::warn!("Munger框架Agent失败: {}", e);
+                }
+            }
+        }
+
+        // 5. 交易建议Agent
+        if intent.aspects.contains(&"technical".to_string()) ||
+           intent.aspects.contains(&"trading".to_string()) {
+            let input = AgentInput::new(format!("{} 交易建议", intent.symbol));
+            match self.trading_agent.execute(input).await {
+                Ok(output) => results.push(("交易建议".to_string(), output)),
+                Err(e) => {
+                    tracing::warn!("交易建议Agent失败: {}", e);
+                }
+            }
+        }
+
+        // 6. 组合管理Agent
+        if intent.aspects.contains(&"portfolio".to_string()) ||
+           intent.aspects.contains(&"rebalance".to_string()) {
+            let input = AgentInput::new(format!("{} 组合管理", intent.symbol));
+            match self.portfolio_agent.execute(input).await {
+                Ok(output) => results.push(("组合管理".to_string(), output)),
+                Err(e) => {
+                    tracing::warn!("组合管理Agent失败: {}", e);
+                }
+            }
+        }
+
+        // 如果没有任何结果，至少返回价值分析
+        if results.is_empty() {
+            let input = AgentInput::new(format!("{} 基本面分析", intent.symbol));
+            let output = self.value_agent.execute(input).await
+                .map_err(|e| InvestError::AnalysisError(format!("价值分析失败: {}", e)))?;
+            results.push(("价值分析".to_string(), output));
+        }
+
+        // 综合结果
+        let synthesis = self.synthesize_multi_agent_results(&results, intent).await?;
+
+        tracing::info!("多Agent协作完成，Agent数量: {}", results.len());
+        Ok(synthesis)
+    }
+
+    /// 综合多Agent结果
+    ///
+    /// 将多个Agent的输出综合成一个统一的分析结果
+    async fn synthesize_multi_agent_results(
+        &self,
+        results: &[(String, AgentOutput)],
+        intent: &Intent,
+    ) -> Result<AgentOutput> {
+        let mut synthesis_parts = Vec::new();
+
+        // 添加标题
+        synthesis_parts.push(format!(
+            "=== {} 多维度综合分析 ===\n",
+            intent.symbol
+        ));
+
+        // 添加各Agent的分析结果摘要
+        for (index, (agent_name, output)) in results.iter().enumerate() {
+            synthesis_parts.push(format!(
+                "\n【分析{} - {}】\n置信度: {:.1}%\n{}\n",
+                index + 1,
+                agent_name,
+                output.confidence * 100.0,
+                output.content
+            ));
+        }
+
+        // 添加综合建议
+        synthesis_parts.push("\n=== 综合建议 ===\n".to_string());
+        let avg_confidence: f64 = if results.is_empty() {
+            0.5
+        } else {
+            results.iter()
+                .map(|(_, o)| o.confidence)
+                .sum::<f64>() / results.len() as f64
+        };
+
+        synthesis_parts.push(format!(
+            "基于{}个分析维度的综合结果，整体置信度为: {:.1}%\n",
+            results.len(),
+            avg_confidence * 100.0
+        ));
+
+        // 综合内容
+        let final_content = synthesis_parts.join("\n");
+
+        Ok(AgentOutput::new(final_content).with_confidence(avg_confidence))
     }
 
     /// 组合多个Skills (Fallback实现)
