@@ -54,6 +54,7 @@ fn test_intent_structure() {
         symbol: "AAPL".to_string(),
         depth: "standard".to_string(),
         aspects: vec!["fundamental".to_string(), "technical".to_string()],
+        requested_skills: None,
     };
 
     assert_eq!(intent.r#type, "stock_analysis");

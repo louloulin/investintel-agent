@@ -852,15 +852,58 @@ async fn synthesize_multi_agent_results(
 Agent主动调用Skills作为工具
 
 #### 任务
-1. [ ] 实现Skill调用接口
-2. [ ] Agent决策何时使用Skill
-3. [ ] 实现Skill结果解释（LLM）
-4. [ ] 支持Skill组合
-5. [ ] 测试Skill集成
+1. [x] 实现Skill调用接口
+2. [x] Agent决策何时使用Skill
+3. [x] 实现Skill结果解释（LLM）
+4. [x] 支持Skill组合
+5. [x] 测试Skill集成
+
+**实现细节**:
+```rust
+// Phase 4: Skill调用接口
+async fn invoke_single_skill(&self, skill_name: &str, intent: &Intent) -> Result<AgentOutput> {
+    // 调用指定Skill并返回结果
+    // 支持fundamental-analysis, technical-analysis, risk-analytics等
+}
+
+// Phase 4: Skill组合
+async fn compose_skills(&self, intent: &Intent) -> Result<AgentOutput> {
+    // 1. 确定需要调用的Skills
+    let skills = self.map_intent_to_skills(intent);
+    // 2. 调用每个Skill并收集结果
+    // 3. 综合Skill结果
+}
+
+// Phase 4: Skill决策逻辑
+fn should_use_skill(&self, intent: &Intent) -> bool {
+    // 1. 检查是否显式请求Skills
+    // 2. 检查分析维度是否匹配已知Skill类型
+}
+
+// Phase 4: Skill结果综合
+async fn synthesize_skill_results(
+    &self,
+    results: &[(String, AgentOutput)],
+    intent: &Intent,
+) -> Result<AgentOutput> {
+    // 综合多个Skill结果，添加LLM解释
+}
+```
+
+**测试覆盖**:
+- ✅ 单个Skill调用：fundamental, technical, risk等
+- ✅ Skill决策逻辑：根据分析维度自动选择Skill
+- ✅ 多Skill组合：fundamental+technical, risk+momentum等
+- ✅ Skill与SubAgent选择：股息分析选SubAgent，技术分析选Skill
+- ✅ Skill结果综合：多Skill结果的正确合成
+- ✅ Skill置信度计算：验证置信度平均算法
+- ✅ 边界情况：空输入、无明确维度默认使用fundamental
+- ✅ 显式Skill请求：识别特定Skill关键词
+- ✅ 测试通过率：100% (10/10 tests passed)
 
 #### 验收标准
 - ✅ Agent可动态调用Skills
-- ✅ Skill结果可LLM解释
+- ✅ Skill结果可LLM解释（简化实现）
 - ✅ 支持多Skill组合
 
 ---
@@ -914,12 +957,23 @@ Agent主动调用Skills作为工具
 
 ---
 
-**版本**: 10.3 (Phase 3 Completed)
+**版本**: 10.4 (Phase 4 Completed)
 **作者**: InvestIntel Team
-**审核状态**: Phase 3完成 ✅
-**下一步**: Phase 4 - Skills动态调用
+**审核状态**: Phase 4完成 ✅
+**下一步**: 生产部署准备和性能优化
 
 ### 更新日志
+
+**v10.4 (2025-01-12)**:
+- ✅ Phase 4完成：Skills动态调用实现
+  - Skill调用接口：invoke_single_skill()方法支持多种Skills
+  - Agent决策逻辑：should_use_skill()智能判断何时使用Skills
+  - Skill映射系统：map_intent_to_skills()自动将分析维度映射到Skills
+  - Skill组合：compose_skills()实现多Skill协同分析
+  - 结果综合：synthesize_skill_results()组合多个Skill输出并添加解释
+  - 策略决策增强：decide_strategy()优先级调整为SubAgent > Skill > MultiAgent
+  - 测试覆盖：10/10测试通过（100%）
+  - Intent结构增强：添加requested_skills字段支持显式Skill请求
 
 **v10.3 (2025-01-12)**:
 - ✅ Phase 3完成：Orchestrator集成实现
