@@ -1,0 +1,26 @@
+[package]
+name = "partnership"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+# Claude Agent SDK (local path dependency)
+claude-agent-sdk = { path = "../../claude-agent-sdk-rs/crates/claude-agent-sdk", features = ["yaml"] }
+
+# Async Runtime
+tokio = { version = "1.48", features = ["full"] }
+async-trait = "0.1"
+
+# Serialization
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+# Error Handling
+anyhow = "1.0"
+
+# Utilities
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1.0", features = ["v4", "serde"] }
+
+# Logging
+tracing = "0.1"

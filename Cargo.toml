@@ -1,0 +1,71 @@
+[package]
+name = "investintel-agent"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+authors = ["InvestIntel Team"]
+license = "MIT"
+description = "InvestIntel AI - 智能投资助手基于Claude Agent SDK"
+
+[features]
+default = []
+ml = ["tch"]
+
+[lib]
+name = "investintel_agent"
+path = "src/lib.rs"
+
+[[bin]]
+name = "invest-cli"
+path = "src/main.rs"
+
+[[bin]]
+name = "partnership-demo"
+path = "partnership_demo.rs"
+
+[dependencies]
+# Claude Agent SDK (local path dependency)
+claude-agent-sdk = { path = "../claude-agent-sdk-rs/crates/claude-agent-sdk", features = ["yaml"] }
+
+# Async Runtime
+tokio = { version = "1.48", features = ["full"] }
+async-trait = "0.1"
+futures = "0.3"
+futures-util = "0.3"
+
+# Serialization
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+# Error Handling
+anyhow = "1.0"
+thiserror = "2.0"
+
+# Logging
+tracing = "0.1"
+tracing-appender = "0.2"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# Utilities
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1.0", features = ["v4", "serde"] }
+
+# HTTP & WebSocket
+reqwest = { version = "0.12", features = ["json", "rustls-tls"], default-features = false }
+tokio-tungstenite = { version = "0.23", features = ["rustls-tls-native-roots"] }
+
+# Trading dependencies
+hmac = "0.12"
+sha2 = "0.10"
+hex = "0.4"
+base64 = "0.22"
+
+# ML dependencies (optional)
+tch = { version = "0.15", optional = true }
+rand = "0.8"
+
+# Partnership module (temporary - will be integrated)
+partnership = { path = "partnership" }
+
+[dev-dependencies]
+tokio-test = "0.4"
