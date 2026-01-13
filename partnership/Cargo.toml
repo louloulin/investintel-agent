@@ -4,8 +4,8 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-# Claude Agent SDK (local path dependency)
-claude-agent-sdk = { path = "../../claude-agent-sdk-rs/crates/claude-agent-sdk", features = ["yaml"] }
+# Claude Agent SDK (Git dependency)
+claude-agent-sdk = { git = "https://github.com/louloulin/claude-agent-sdk.git", features = ["yaml"] }
 
 # Async Runtime
 tokio = { version = "1.48", features = ["full"] }

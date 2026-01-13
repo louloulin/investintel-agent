@@ -35,6 +35,7 @@
 //! ```
 
 pub mod agents;
+pub mod analysis;
 pub mod data;
 pub mod trading;
 pub mod mcp;
@@ -49,6 +50,11 @@ pub mod skills_integration;
 pub mod strategies;
 
 // Re-export commonly used types
+pub use analysis::{
+    fundamental::{FundamentalAnalyzer, FundamentalReport, Financials},
+    technical::{TechnicalAnalyzer, TechnicalReport, Price},
+    risk::{RiskAnalyzer, RiskReport},
+};
 pub use agents::{
     InvestmentAssistant, InvestmentAction, InvestmentRecommendation,
     PortfolioManagerAgent, TradingAdvisorAgent, ValueInvestmentAgent,
