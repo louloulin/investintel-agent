@@ -74,8 +74,11 @@ pub enum StrategyType {
     /// 委托给SubAgent
     SubAgentDelegation,
 
-    /// 多Agent协作
+    /// 多Agent顺序协作
     MultiAgent,
+
+    /// 多Agent并行协作
+    ParallelMultiAgent,
 
     /// 组合多个Skills
     SkillComposition,
@@ -87,6 +90,7 @@ impl StrategyType {
             StrategyType::SingleSkill => "single_skill",
             StrategyType::SubAgentDelegation => "subagent_delegation",
             StrategyType::MultiAgent => "multi_agent",
+            StrategyType::ParallelMultiAgent => "parallel_multi_agent",
             StrategyType::SkillComposition => "skill_composition",
         }
     }
@@ -96,6 +100,7 @@ impl StrategyType {
             "single_skill" => Some(StrategyType::SingleSkill),
             "subagent_delegation" => Some(StrategyType::SubAgentDelegation),
             "multi_agent" => Some(StrategyType::MultiAgent),
+            "parallel_multi_agent" => Some(StrategyType::ParallelMultiAgent),
             "skill_composition" => Some(StrategyType::SkillComposition),
             _ => None,
         }
@@ -306,9 +311,14 @@ impl IntelligentInvestmentAgent {
                     StrategyType::SubAgentDelegation,
                     "深度单一维度分析，委托给专业SubAgent".to_string()
                 ),
-                ("standard" | "deep", 2..) => (
+                ("standard" | "deep", 3..) => (
+                    // Phase 3.2: 3个或更多维度时使用并行执行
+                    StrategyType::ParallelMultiAgent,
+                    format!("多维度并行分析，{}个Agents并行执行可提升性能", intent.aspects.len())
+                ),
+                ("standard" | "deep", 2) => (
                     StrategyType::MultiAgent,
-                    format!("多维度综合分析，需要{}个Agent协作", intent.aspects.len())
+                    "2维度顺序协作分析".to_string()
                 ),
                 ("standard", 1) => (
                     StrategyType::SkillComposition,
@@ -347,8 +357,12 @@ impl IntelligentInvestmentAgent {
                 self.delegate_to_subagent(intent).await
             }
             StrategyType::MultiAgent => {
-                // Phase 3实现：多Agent协作
+                // Phase 3实现：多Agent顺序协作
                 self.multi_agent_analysis(intent).await
+            }
+            StrategyType::ParallelMultiAgent => {
+                // Phase 3.2实现：多Agent并行协作
+                self.multi_agent_parallel_analysis(intent).await
             }
             StrategyType::SkillComposition => {
                 // Phase 4实现：组合Skills
@@ -777,6 +791,176 @@ impl IntelligentInvestmentAgent {
         synthesis_parts.push("\n=== 分析解释 ===\n".to_string());
         synthesis_parts.push("各Skill已协同完成分析，结果已综合。\n".to_string());
 
+        let final_content = synthesis_parts.join("\n");
+
+        Ok(AgentOutput::new(final_content).with_confidence(avg_confidence))
+    }
+
+    /// Phase 3.2: 多Agent并行协作分析
+    ///
+    /// 使用tokio::spawn并行执行多个Agents，提升分析效率
+    async fn multi_agent_parallel_analysis(&self, intent: &Intent) -> Result<AgentOutput> {
+        tracing::info!(
+            "多Agent并行协作分析: symbol={}, aspects={:?}",
+            intent.symbol, intent.aspects
+        );
+
+        // 使用futures::future并行执行所有相关的Agents
+        use futures::future::join_all;
+
+        let mut tasks = Vec::new();
+
+        // 1. 基本面分析Agent
+        if intent.aspects.contains(&"fundamental".to_string()) {
+            let agent = self.value_agent.clone();
+            let symbol = intent.symbol.clone();
+            tasks.push(tokio::spawn(async move {
+                let input = AgentInput::new(format!("{} 基本面分析", symbol));
+                ("价值分析".to_string(), agent.execute(input).await)
+            }));
+        }
+
+        // 2. 股息分析Agent
+        if intent.aspects.contains(&"dividend".to_string()) {
+            let agent = self.dividend_agent.clone();
+            let symbol = intent.symbol.clone();
+            tasks.push(tokio::spawn(async move {
+                let input = AgentInput::new(format!("{} 股息分析", symbol));
+                ("股息分析".to_string(), agent.execute(input).await)
+            }));
+        }
+
+        // 3. Kelly仓位Agent
+        if intent.aspects.contains(&"position".to_string()) ||
+           intent.aspects.contains(&"kelly".to_string()) {
+            let agent = self.kelly_agent.clone();
+            let symbol = intent.symbol.clone();
+            tasks.push(tokio::spawn(async move {
+                let input = AgentInput::new(format!("{} Kelly仓位", symbol));
+                ("Kelly仓位".to_string(), agent.execute(input).await)
+            }));
+        }
+
+        // 4. Munger框架Agent
+        if intent.aspects.contains(&"munger".to_string()) ||
+           intent.aspects.contains(&"mental".to_string()) {
+            let agent = self.munger_agent.clone();
+            let symbol = intent.symbol.clone();
+            tasks.push(tokio::spawn(async move {
+                let input = AgentInput::new(format!("{} Munger框架", symbol));
+                ("Munger框架".to_string(), agent.execute(input).await)
+            }));
+        }
+
+        // 5. 交易建议Agent
+        if intent.aspects.contains(&"technical".to_string()) ||
+           intent.aspects.contains(&"trading".to_string()) {
+            let agent = self.trading_agent.clone();
+            let symbol = intent.symbol.clone();
+            tasks.push(tokio::spawn(async move {
+                let input = AgentInput::new(format!("{} 交易建议", symbol));
+                ("交易建议".to_string(), agent.execute(input).await)
+            }));
+        }
+
+        // 6. 组合管理Agent
+        if intent.aspects.contains(&"portfolio".to_string()) ||
+           intent.aspects.contains(&"rebalance".to_string()) {
+            let agent = self.portfolio_agent.clone();
+            let symbol = intent.symbol.clone();
+            tasks.push(tokio::spawn(async move {
+                let input = AgentInput::new(format!("{} 组合管理", symbol));
+                ("组合管理".to_string(), agent.execute(input).await)
+            }));
+        }
+
+        // 如果没有任何任务，至少返回价值分析
+        if tasks.is_empty() {
+            let input = AgentInput::new(format!("{} 基本面分析", intent.symbol));
+            let output = self.value_agent.execute(input).await
+                .map_err(|e| InvestError::AnalysisError(format!("价值分析失败: {}", e)))?;
+            return Ok(AgentOutput::new(format!(
+                "=== {} 并行分析（默认） ===\n{}",
+                intent.symbol, output.content
+            )).with_confidence(output.confidence));
+        }
+
+        // 等待所有并行任务完成
+        let results_vec = join_all(tasks).await;
+        let mut results = Vec::new();
+
+        for task_result in results_vec {
+            match task_result {
+                Ok((agent_name, Ok(output))) => {
+                    results.push((agent_name, output));
+                }
+                Ok((agent_name, Err(e))) => {
+                    tracing::warn!("{} 执行失败: {}", agent_name, e);
+                }
+                Err(e) => {
+                    tracing::warn!("并行任务失败: {}", e);
+                }
+            }
+        }
+
+        // 综合结果
+        let synthesis = self.synthesize_parallel_results(&results, intent).await?;
+
+        tracing::info!("并行Agent协作完成，Agent数量: {}", results.len());
+        Ok(synthesis)
+    }
+
+    /// 综合并行Agent结果
+    ///
+    /// 将多个并行执行的Agent输出综合成一个统一的分析结果
+    async fn synthesize_parallel_results(
+        &self,
+        results: &[(String, AgentOutput)],
+        intent: &Intent,
+    ) -> Result<AgentOutput> {
+        let mut synthesis_parts = Vec::new();
+
+        // 添加标题
+        synthesis_parts.push(format!(
+            "=== {} 并行多维度综合分析 ===\n",
+            intent.symbol
+        ));
+
+        synthesis_parts.push(format!(
+            "执行模式: 并行执行\n分析维度: {}\n",
+            results.len()
+        ));
+
+        // 添加各Agent的分析结果摘要
+        for (index, (agent_name, output)) in results.iter().enumerate() {
+            synthesis_parts.push(format!(
+                "\n【并行分析{} - {}】\n置信度: {:.1}%\n{}\n",
+                index + 1,
+                agent_name,
+                output.confidence * 100.0,
+                output.content
+            ));
+        }
+
+        // 添加综合建议
+        synthesis_parts.push("\n=== 并行综合建议 ===\n".to_string());
+        let avg_confidence: f64 = if results.is_empty() {
+            0.5
+        } else {
+            results.iter()
+                .map(|(_, o)| o.confidence)
+                .sum::<f64>() / results.len() as f64
+        };
+
+        synthesis_parts.push(format!(
+            "基于{}个并行分析维度的综合结果，整体置信度为: {:.1}%\n",
+            results.len(),
+            avg_confidence * 100.0
+        ));
+
+        synthesis_parts.push("性能优势: 并行执行节省总耗时\n".to_string());
+
+        // 综合内容
         let final_content = synthesis_parts.join("\n");
 
         Ok(AgentOutput::new(final_content).with_confidence(avg_confidence))
