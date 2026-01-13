@@ -440,14 +440,198 @@ impl IntelligentInvestmentAgent {
     ///
     /// 基于意图分析，决策最佳分析策略
     ///
-    /// **Phase 1**: 使用规则引擎，Phase 2将集成真实LLM决策
-    /// **Phase 4**: 增强Skill决策逻辑
+    /// **Phase 6**: 使用真实Claude LLM决策，提供fallback到规则引擎
     pub async fn decide_strategy(&self, intent: &Intent) -> Result<(AnalysisStrategy, StrategyType)> {
         tracing::info!("决策分析策略: depth={}, aspects={:?}", intent.depth, intent.aspects);
 
-        // Phase 1: 规则引擎 - 基于深度和维度选择策略
-        // Phase 2: 将集成真实LLM决策
-        // Phase 4: 增强Skill选择逻辑
+        // Phase 6: 尝试使用LLM进行智能决策
+        // 如果LLM不可用，fallback到规则引擎
+        match self.decide_strategy_llm(intent).await {
+            Ok(result) => {
+                tracing::info!("LLM策略决策成功: {}", result.0.strategy);
+                Ok(result)
+            }
+            Err(e) => {
+                tracing::warn!("LLM策略决策失败，使用规则引擎: {}", e);
+                self.decide_strategy_rules(intent).await
+            }
+        }
+    }
+
+    /// 使用Claude LLM进行智能策略决策
+    ///
+    /// **Phase 6**: 集成真实LLM推理进行策略选择
+    async fn decide_strategy_llm(&self, intent: &Intent) -> Result<(AnalysisStrategy, StrategyType)> {
+        use claude_agent_sdk::client::ClaudeClient;
+        use claude_agent_sdk::types::messages::Message;
+        use futures::StreamExt;
+
+        tracing::info!("使用Claude LLM进行策略决策");
+
+        // 辅助函数：转换InvestError到AgentError
+        fn to_agent_error(err: InvestError) -> crate::agents::AgentError {
+            err.into()
+        }
+
+        // 尝试获取或初始化ClaudeClient
+        let mut client_guard = self.claude_client.lock().await;
+
+        // 如果client尚未初始化，尝试创建并连接
+        if client_guard.is_none() {
+            tracing::info!("初始化ClaudeClient...");
+            let options = ClaudeAgentOptions::builder()
+                .max_turns(5)
+                .build();
+            let mut client = ClaudeClient::new(options);
+
+            match client.connect().await {
+                Ok(_) => {
+                    tracing::info!("ClaudeClient连接成功");
+                    *client_guard = Some(client);
+                }
+                Err(e) => {
+                    tracing::warn!("ClaudeClient连接失败: {}", e);
+                    return Err(to_agent_error(InvestError::AnalysisError(format!(
+                        "ClaudeClient连接失败: {} - 使用规则引擎", e
+                    ))));
+                }
+            }
+        }
+
+        // 创建LLM prompt来进行策略决策
+        let prompt = format!(
+            r#"你是一个专业的投资分析策略决策助手。请根据用户意图选择最佳的分析策略。
+
+用户意图:
+- 类型: {}
+- 标的: {}
+- 深度: {}
+- 分析维度: {}
+
+可选策略类型:
+1. SingleSkill - 单个Skill快速分析
+2. SubAgentDelegation - 委托给专业SubAgent
+3. MultiAgent - 顺序多Agent协作
+4. ParallelMultiAgent - 并行多Agent执行
+5. SkillComposition - 多Skill组合分析
+
+选择标准:
+- 专业维度(dividend/position/kelly/munger) → SubAgentDelegation
+- 技术分析维度(fundamental/technical/risk/momentum) → Skill或SkillComposition
+- 3个以上维度 → ParallelMultiAgent
+- 2个维度 → MultiAgent
+- 快速分析(quick) → SingleSkill
+- 深度分析(deep) → SubAgentDelegation或MultiAgent
+
+请以JSON格式返回决策:
+{{
+  "strategy_type": "策略类型(SingleSkill/SubAgentDelegation/MultiAgent/ParallelMultiAgent/SkillComposition)",
+  "reasoning": "决策理由的详细解释"
+}}
+
+只返回JSON，不要其他解释。"#,
+            intent.r#type, intent.symbol, intent.depth,
+            format!("{:?}", intent.aspects)
+        );
+
+        // 获取client的引用
+        if let Some(ref mut client) = *client_guard {
+            // 发送查询
+            client.query(&prompt).await.map_err(|e| {
+                to_agent_error(InvestError::AnalysisError(format!("LLM查询失败: {}", e)))
+            })?;
+
+            // 接收响应
+            let mut response_stream = client.receive_response();
+            let mut full_response = String::new();
+
+            while let Some(message_result) = response_stream.next().await {
+                match message_result {
+                    Ok(Message::Assistant(msg)) => {
+                        // 收集助手响应文本
+                        if let Some(text_block) = msg.message.content.first() {
+                            if let claude_agent_sdk::types::messages::ContentBlock::Text(text) = text_block {
+                                full_response.push_str(&text.text);
+                            }
+                        }
+                    }
+                    Ok(Message::Result(_)) => {
+                        // 响应完成
+                        break;
+                    }
+                    Err(e) => {
+                        tracing::warn!("接收LLM响应时出错: {}", e);
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+
+            // 解析JSON响应
+            tracing::info!("LLM策略决策响应: {}", full_response);
+
+            // 提取JSON
+            let json_str = if let Some(start) = full_response.find('{') {
+                if let Some(end) = full_response.rfind('}') {
+                    &full_response[start..=end]
+                } else {
+                    return Err(to_agent_error(InvestError::AnalysisError(
+                        "无法从LLM响应中提取JSON".to_string()
+                    )));
+                }
+            } else {
+                return Err(to_agent_error(InvestError::AnalysisError(
+                    "LLM响应中未找到JSON".to_string()
+                )));
+            };
+
+            // 解析JSON
+            let decision_data: serde_json::Value = serde_json::from_str(json_str).map_err(|e| {
+                to_agent_error(InvestError::AnalysisError(format!("JSON解析失败: {} - JSON: {}", e, json_str)))
+            })?;
+
+            // 提取策略类型
+            let strategy_type_str = decision_data["strategy_type"]
+                .as_str()
+                .unwrap_or("SingleSkill");
+
+            let reasoning = decision_data["reasoning"]
+                .as_str()
+                .unwrap_or("LLM智能决策")
+                .to_string();
+
+            // 映射到StrategyType枚举
+            let strategy_type = match strategy_type_str {
+                "SingleSkill" => StrategyType::SingleSkill,
+                "SubAgentDelegation" => StrategyType::SubAgentDelegation,
+                "MultiAgent" => StrategyType::MultiAgent,
+                "ParallelMultiAgent" => StrategyType::ParallelMultiAgent,
+                "SkillComposition" => StrategyType::SkillComposition,
+                _ => {
+                    tracing::warn!("未知策略类型: {}，使用默认SingleSkill", strategy_type_str);
+                    StrategyType::SingleSkill
+                }
+            };
+
+            let strategy = AnalysisStrategy {
+                strategy: strategy_type.as_str().to_string(),
+                reasoning: format!("[LLM决策] {}", reasoning),
+            };
+
+            tracing::info!("LLM选择策略: {} - {}", strategy.strategy, strategy.reasoning);
+            Ok((strategy, strategy_type))
+        } else {
+            Err(to_agent_error(InvestError::AnalysisError(
+                "ClaudeClient未初始化".to_string()
+            )))
+        }
+    }
+
+    /// 规则引擎：基于规则进行策略决策（fallback）
+    ///
+    /// **Phase 1**: 规则引擎实现，作为LLM不可用时的fallback
+    async fn decide_strategy_rules(&self, intent: &Intent) -> Result<(AnalysisStrategy, StrategyType)> {
+        tracing::info!("使用规则引擎进行策略决策");
 
         // 1. 优先检查是否是需要SubAgent的专业分析维度
         let needs_subagent = intent.aspects.iter().any(|a| {
