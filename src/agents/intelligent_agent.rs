@@ -115,8 +115,8 @@ impl StrategyType {
 /// 3. 动态调用SubAgents和Skills
 /// 4. 综合分析结果并提供投资建议
 pub struct IntelligentInvestmentAgent {
-    /// Claude LLM客户端（推理能力）
-    claude_client: Arc<ClaudeClient>,
+    /// Claude LLM客户端（推理能力）- Phase 5: 使用内部可变性
+    claude_client: Arc<tokio::sync::Mutex<Option<ClaudeClient>>>,
 
     /// SubAgent执行器（Agent委托Agent）
     subagent_executor: Arc<SubagentExecutor>,
@@ -139,15 +139,13 @@ pub struct IntelligentInvestmentAgent {
 impl IntelligentInvestmentAgent {
     /// 创建新的智能投资Agent
     pub fn new() -> Self {
-        // 创建Claude LLM客户端配置
-        let options = ClaudeAgentOptions::builder()
-            .max_turns(5)
-            .build();
-
         use claude_agent_sdk::subagents::DelegationStrategy;
 
+        // Phase 5: 延迟初始化ClaudeClient（在需要时才connect）
+        let claude_client = Arc::new(tokio::sync::Mutex::new(None));
+
         Self {
-            claude_client: Arc::new(ClaudeClient::new(options)),
+            claude_client,
             subagent_executor: Arc::new(SubagentExecutor::new(DelegationStrategy::Auto)),
             skill_registry: Arc::new(SkillRegistry::new()),
             orchestrator: Arc::new(SequentialOrchestrator::new()),
@@ -165,9 +163,186 @@ impl IntelligentInvestmentAgent {
     ///
     /// 将用户自然语言咨询转换为结构化意图
     ///
-    /// **Phase 1**: 使用简化实现，Phase 2将集成真实LLM
+    /// **Phase 5**: 使用真实Claude LLM调用，提供fallback到简化实现
     pub async fn understand_intent(&self, message: &str) -> Result<Intent> {
         tracing::info!("理解用户咨询: {}", message);
+
+        // Phase 5: 尝试使用真实LLM理解意图
+        // 如果LLM不可用，fallback到简化实现
+        match self.understand_intent_llm(message).await {
+            Ok(intent) => {
+                tracing::info!("LLM意图理解成功: {:?}", intent);
+                Ok(intent)
+            }
+            Err(e) => {
+                tracing::warn!("LLM意图理解失败，使用简化实现: {}", e);
+                self.understand_intent_fallback(message).await
+            }
+        }
+    }
+
+    /// 使用Claude LLM理解用户意图（真实实现）
+    ///
+    /// **Phase 5**: 集成真实Claude LLM进行意图理解
+    async fn understand_intent_llm(&self, message: &str) -> crate::agents::Result<Intent> {
+        use claude_agent_sdk::client::ClaudeClient;
+        use claude_agent_sdk::types::messages::Message;
+        use futures::StreamExt;
+
+        tracing::info!("使用Claude LLM理解意图");
+
+        // 辅助函数：转换InvestError到AgentError
+        fn to_agent_error(err: InvestError) -> crate::agents::AgentError {
+            err.into()
+        }
+
+        // 尝试获取或初始化ClaudeClient
+        let mut client_guard = self.claude_client.lock().await;
+
+        // 如果client尚未初始化，尝试创建并连接
+        if client_guard.is_none() {
+            tracing::info!("初始化ClaudeClient...");
+
+            // 创建Claude LLM客户端配置
+            let options = ClaudeAgentOptions::builder()
+                .max_turns(5)
+                .build();
+
+            let mut client = ClaudeClient::new(options);
+
+            // 尝试连接（如果Claude CLI不可用，返回错误）
+            match client.connect().await {
+                Ok(_) => {
+                    tracing::info!("ClaudeClient连接成功");
+                    *client_guard = Some(client);
+                }
+                Err(e) => {
+                    tracing::warn!("ClaudeClient连接失败: {}", e);
+                    return Err(to_agent_error(InvestError::AnalysisError(format!(
+                        "ClaudeClient连接失败: {} - 使用fallback", e
+                    ))));
+                }
+            }
+        }
+
+        // 创建LLM prompt来提取结构化意图
+        let prompt = format!(
+            r#"你是一个专业的投资分析助手。请分析用户的投资咨询，提取结构化信息。
+
+用户咨询: {}
+
+请以JSON格式返回分析结果，包含以下字段：
+{{
+  "type": "分析类型 (stock_analysis/portfolio_management/trading_advice/market_research)",
+  "symbol": "股票代码（如AAPL/MSFT/GOOGL）或PORTFOLIO/MARKET",
+  "depth": "分析深度 (quick/standard/deep)",
+  "aspects": ["分析维度数组，可选值: fundamental/technical/risk/momentum/dividend/position/kelly/munger/mental/rebalance/timing/trend"],
+  "requested_skills": ["显式请求的Skills（可选），如: backtesting/portfolio-management"]
+}}
+
+只返回JSON，不要其他解释。"#,
+            message
+        );
+
+        // 获取client的引用
+        if let Some(ref mut client) = *client_guard {
+            // 发送查询
+            client.query(&prompt).await.map_err(|e| {
+                InvestError::AnalysisError(format!("LLM查询失败: {}", e))
+            })?;
+
+            // 接收响应
+            let mut response_stream = client.receive_response();
+            let mut full_response = String::new();
+
+            while let Some(message_result) = response_stream.next().await {
+                match message_result {
+                    Ok(Message::Assistant(msg)) => {
+                        // 收集助手响应文本 - 注意嵌套结构
+                        if let Some(text_block) = msg.message.content.first() {
+                            if let claude_agent_sdk::types::messages::ContentBlock::Text(text) = text_block {
+                                full_response.push_str(&text.text);
+                            }
+                        }
+                    }
+                    Ok(Message::Result(_)) => {
+                        // 响应完成
+                        break;
+                    }
+                    Err(e) => {
+                        tracing::warn!("接收LLM响应时出错: {}", e);
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+
+            // 解析JSON响应
+            tracing::info!("LLM响应: {}", full_response);
+
+            // 尝试从响应中提取JSON
+            let json_str = if let Some(start) = full_response.find('{') {
+                if let Some(end) = full_response.rfind('}') {
+                    &full_response[start..=end]
+                } else {
+                    return Err(to_agent_error(InvestError::AnalysisError(
+                        "无法从LLM响应中提取JSON".to_string()
+                    )));
+                }
+            } else {
+                return Err(to_agent_error(InvestError::AnalysisError(
+                    "LLM响应中未找到JSON".to_string()
+                )));
+            };
+
+            // 解析JSON为Intent
+            let intent_data: serde_json::Value = serde_json::from_str(json_str).map_err(|e| {
+                InvestError::AnalysisError(format!("JSON解析失败: {} - JSON: {}", e, json_str))
+            })?;
+
+            // 提取字段
+            let intent_type = intent_data["type"].as_str().unwrap_or("stock_analysis").to_string();
+            let symbol = intent_data["symbol"].as_str().unwrap_or("AAPL").to_string();
+            let depth = intent_data["depth"].as_str().unwrap_or("standard").to_string();
+
+            let aspects: Vec<String> = intent_data["aspects"]
+                .as_array()
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_str())
+                        .map(String::from)
+                        .collect()
+                })
+                .unwrap_or_default();
+
+            let requested_skills: Option<Vec<String>> = intent_data["requested_skills"]
+                .as_array()
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_str())
+                        .map(String::from)
+                        .collect()
+                });
+
+            Ok(Intent {
+                r#type: intent_type,
+                symbol,
+                depth,
+                aspects,
+                requested_skills,
+            })
+        } else {
+            Err(to_agent_error(InvestError::AnalysisError(
+                "ClaudeClient未初始化".to_string()
+            )))
+        }
+    }
+
+    /// 简化实现：基于关键词的意图理解（fallback）
+    ///
+    /// **Phase 1**: 简化实现，作为LLM不可用时的fallback
+    async fn understand_intent_fallback(&self, message: &str) -> Result<Intent> {
+        tracing::info!("使用fallback关键词匹配理解意图");
 
         // Phase 1: 简化实现 - 基于关键词识别意图
         // Phase 2: 将集成真实LLM调用
