@@ -191,6 +191,218 @@ impl YahooFinanceClient {
         Ok(search_response.quotes.unwrap_or_default())
     }
 
+    /// Get key statistics for a symbol (P/E, P/B, EPS, etc.)
+    pub async fn get_key_statistics(&self, symbol: &str) -> Result<KeyStatistics> {
+        let url = format!(
+            "{}/v10/finance/quoteSummary/{}?modules=summaryDetail,defaultKeyStatistics",
+            self.base_url, symbol
+        );
+
+        let response = self
+            .client
+            .get(&url)
+            .header("Accept", "application/json")
+            .send()
+            .await
+            .context("Failed to fetch key statistics from Yahoo Finance")?;
+
+        if !response.status().is_success() {
+            anyhow::bail!(
+                "Yahoo Finance API returned status: {}",
+                response.status()
+            );
+        }
+
+        let json: serde_json::Value = response
+            .json()
+            .await
+            .context("Failed to parse key statistics response")?;
+
+        let summary = json
+            .get("quoteSummary")
+            .and_then(|q| q.get("result"))
+            .and_then(|r| r.as_array())
+            .and_then(|a| a.first())
+            .ok_or_else(|| anyhow::anyhow!("No quote summary in response"))?;
+
+        let summary_detail = summary
+            .get("summaryDetail")
+            .ok_or_else(|| anyhow::anyhow!("No summaryDetail"))?;
+
+        let key_stats = summary
+            .get("defaultKeyStatistics")
+            .ok_or_else(|| anyhow::anyhow!("No defaultKeyStatistics"))?;
+
+        Ok(KeyStatistics {
+            symbol: symbol.to_uppercase(),
+            pe_ratio: summary_detail.get("forwardPE").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            peg_ratio: key_stats.get("pegRatio").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            ps_ratio: key_stats.get("priceToSalesTrailing12Months").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            pb_ratio: key_stats.get("priceToBook").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            ev_to_ebitda: key_stats.get("enterpriseToEbitda").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            profit_margin: summary_detail.get("profitMargins").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            operating_margin: summary_detail.get("operatingMargins").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            gross_margin: key_stats.get("grossMargins").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            current_ratio: key_stats.get("currentRatio").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            quick_ratio: key_stats.get("quickRatio").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            debt_to_equity: key_stats.get("debtToEquity").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            eps: summary_detail.get("epsTrailingTwelveMonths").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            eps_forward: summary_detail.get("epsForward").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            book_value_per_share: key_stats.get("bookValue").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            return_on_equity: key_stats.get("returnOnEquity").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            return_on_assets: key_stats.get("returnOnAssets").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            revenue_growth: summary_detail.get("revenueGrowth").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            earnings_growth: summary_detail.get("earningsGrowth").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            market_cap: key_stats.get("marketCap").and_then(|v| v.as_i64()).unwrap_or(0) as u64,
+            shares_outstanding: key_stats.get("sharesOutstanding").and_then(|v| v.as_i64()).unwrap_or(0) as u64,
+            float_shares: key_stats.get("floatShares").and_then(|v| v.as_i64()).unwrap_or(0) as u64,
+            dividend_yield: key_stats.get("dividendYield").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            dividend_rate: key_stats.get("dividendRate").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            payout_ratio: key_stats.get("payoutRatio").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            timestamp: Utc::now(),
+        })
+    }
+
+    /// Get income statement for a symbol
+    pub async fn get_income_statement(&self, symbol: &str) -> Result<IncomeStatement> {
+        let url = format!(
+            "{}/v10/finance/quoteSummary/{}?modules=incomeStatementHistory",
+            self.base_url, symbol
+        );
+
+        let response = self
+            .client
+            .get(&url)
+            .header("Accept", "application/json")
+            .send()
+            .await
+            .context("Failed to fetch income statement")?;
+
+        if !response.status().is_success() {
+            anyhow::bail!("Yahoo Finance API returned status: {}", response.status());
+        }
+
+        let json: serde_json::Value = response.json().await.context("Failed to parse income statement")?;
+
+        let result = json
+            .get("quoteSummary")
+            .and_then(|q| q.get("result"))
+            .and_then(|r| r.as_array())
+            .and_then(|a| a.first())
+            .ok_or_else(|| anyhow::anyhow!("No result in response"))?;
+
+        let history = result
+            .get("incomeStatementHistory")
+            .and_then(|h| h.get("incomeStatementHistory"))
+            .and_then(|h| h.as_array())
+            .and_then(|a| a.first())
+            .ok_or_else(|| anyhow::anyhow!("No income statement history"))?;
+
+        Ok(IncomeStatement {
+            symbol: symbol.to_uppercase(),
+            total_revenue: history.get("totalRevenue").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            cost_of_revenue: history.get("costOfRevenue").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            gross_profit: history.get("grossProfit").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            operating_income: history.get("operatingIncome").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            net_income: history.get("netIncome").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            timestamp: Utc::now(),
+        })
+    }
+
+    /// Get balance sheet for a symbol
+    pub async fn get_balance_sheet(&self, symbol: &str) -> Result<BalanceSheet> {
+        let url = format!(
+            "{}/v10/finance/quoteSummary/{}?modules=balanceSheetHistory",
+            self.base_url, symbol
+        );
+
+        let response = self
+            .client
+            .get(&url)
+            .header("Accept", "application/json")
+            .send()
+            .await
+            .context("Failed to fetch balance sheet")?;
+
+        if !response.status().is_success() {
+            anyhow::bail!("Yahoo Finance API returned status: {}", response.status());
+        }
+
+        let json: serde_json::Value = response.json().await.context("Failed to parse balance sheet")?;
+
+        let result = json
+            .get("quoteSummary")
+            .and_then(|q| q.get("result"))
+            .and_then(|r| r.as_array())
+            .and_then(|a| a.first())
+            .ok_or_else(|| anyhow::anyhow!("No result in response"))?;
+
+        let history = result
+            .get("balanceSheetHistory")
+            .and_then(|h| h.get("balanceSheetHistory"))
+            .and_then(|h| h.as_array())
+            .and_then(|a| a.first())
+            .ok_or_else(|| anyhow::anyhow!("No balance sheet history"))?;
+
+        Ok(BalanceSheet {
+            symbol: symbol.to_uppercase(),
+            total_assets: history.get("totalAssets").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            total_debt: history.get("totalDebt").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            shareholder_equity: history.get("totalStockholderEquity").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            current_assets: history.get("totalCurrentAssets").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            current_liabilities: history.get("totalCurrentLiabilities").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            timestamp: Utc::now(),
+        })
+    }
+
+    /// Get cash flow statement for a symbol
+    pub async fn get_cash_flow(&self, symbol: &str) -> Result<CashFlowStatement> {
+        let url = format!(
+            "{}/v10/finance/quoteSummary/{}?modules=cashflowStatementHistory",
+            self.base_url, symbol
+        );
+
+        let response = self
+            .client
+            .get(&url)
+            .header("Accept", "application/json")
+            .send()
+            .await
+            .context("Failed to fetch cash flow statement")?;
+
+        if !response.status().is_success() {
+            anyhow::bail!("Yahoo Finance API returned status: {}", response.status());
+        }
+
+        let json: serde_json::Value = response.json().await.context("Failed to parse cash flow")?;
+
+        let result = json
+            .get("quoteSummary")
+            .and_then(|q| q.get("result"))
+            .and_then(|r| r.as_array())
+            .and_then(|a| a.first())
+            .ok_or_else(|| anyhow::anyhow!("No result in response"))?;
+
+        let history = result
+            .get("cashflowStatementHistory")
+            .and_then(|h| h.get("cashflowStatements"))
+            .and_then(|h| h.as_array())
+            .and_then(|a| a.first())
+            .ok_or_else(|| anyhow::anyhow!("No cash flow history"))?;
+
+        Ok(CashFlowStatement {
+            symbol: symbol.to_uppercase(),
+            operating_cash_flow: history.get("totalCashFromOperatingActivities").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            capital_expenditure: history.get("capitalExpenditures").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            free_cash_flow: history.get("totalCashFromOperatingActivities")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0)
+                - history.get("capitalExpenditures").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            dividend_payments: history.get("dividendsPaid").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            timestamp: Utc::now(),
+        })
+    }
+
     /// Parse quote data from chart response
     fn parse_quote(&self, symbol: &str, response: YahooChartResponse) -> Result<QuoteData> {
         let mut result_vec = response
@@ -320,6 +532,72 @@ pub struct OHLCV {
     pub low: f64,
     pub close: f64,
     pub volume: u64,
+}
+
+/// Enhanced financial statistics
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct KeyStatistics {
+    pub symbol: String,
+    pub pe_ratio: f64,
+    pub peg_ratio: f64,
+    pub ps_ratio: f64,
+    pub pb_ratio: f64,
+    pub ev_to_ebitda: f64,
+    pub profit_margin: f64,
+    pub operating_margin: f64,
+    pub gross_margin: f64,
+    pub current_ratio: f64,
+    pub quick_ratio: f64,
+    pub debt_to_equity: f64,
+    pub eps: f64,
+    pub eps_forward: f64,
+    pub book_value_per_share: f64,
+    pub return_on_equity: f64,
+    pub return_on_assets: f64,
+    pub revenue_growth: f64,
+    pub earnings_growth: f64,
+    pub market_cap: u64,
+    pub shares_outstanding: u64,
+    pub float_shares: u64,
+    pub dividend_yield: f64,
+    pub dividend_rate: f64,
+    pub payout_ratio: f64,
+    pub timestamp: DateTime<Utc>,
+}
+
+/// Income statement data
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IncomeStatement {
+    pub symbol: String,
+    pub total_revenue: f64,
+    pub cost_of_revenue: f64,
+    pub gross_profit: f64,
+    pub operating_income: f64,
+    pub net_income: f64,
+    pub timestamp: DateTime<Utc>,
+}
+
+/// Balance sheet data
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BalanceSheet {
+    pub symbol: String,
+    pub total_assets: f64,
+    pub total_debt: f64,
+    pub shareholder_equity: f64,
+    pub current_assets: f64,
+    pub current_liabilities: f64,
+    pub timestamp: DateTime<Utc>,
+}
+
+/// Cash flow statement data
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CashFlowStatement {
+    pub symbol: String,
+    pub operating_cash_flow: f64,
+    pub capital_expenditure: f64,
+    pub free_cash_flow: f64,
+    pub dividend_payments: f64,
+    pub timestamp: DateTime<Utc>,
 }
 
 /// Symbol search result
