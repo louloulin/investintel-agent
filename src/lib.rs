@@ -41,6 +41,8 @@ pub mod trading;
 pub mod mcp;
 pub mod persistence;
 pub mod logging;
+
+pub mod config;
 pub mod backtest;
 pub mod skills_executor;
 pub mod orchestration;
