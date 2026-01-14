@@ -41,7 +41,6 @@ pub mod trading;
 pub mod mcp;
 pub mod persistence;
 pub mod logging;
-
 pub mod config;
 pub mod backtest;
 pub mod skills_executor;
@@ -87,4 +86,22 @@ pub use orchestration::{
 pub use skills_integration::{
     SkillsIntegrationSystem, SkillsIntegrationConfig, SmartAnalysisType,
     SkillInfo,
+};
+
+// Phase 5 infrastructure modules
+pub mod health;
+pub mod monitoring;
+pub mod circuit_breaker;
+
+pub use health::{
+    HealthStatus, ComponentHealth, SystemHealth, HealthCheck,
+    HealthChecker, DataSourceHealthCheck, TradingHealthCheck, MemoryHealthCheck,
+};
+pub use monitoring::{
+    Metric, MetricType, MetricValue, MetricsRegistry,
+    Alert, AlertSeverity, AlertType, AlertManager, AlertThresholds,
+};
+pub use circuit_breaker::{
+    CircuitState, CircuitBreakerConfig, CircuitBreakerMetrics,
+    CircuitBreaker,
 };

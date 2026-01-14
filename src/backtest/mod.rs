@@ -164,12 +164,16 @@ impl BacktestDataset {
 
                     current_prices.insert((*symbol).to_string(), new_price);
 
+                    // 确保 high >= low
+                    let high = price.max(new_price) * 1.01;
+                    let low = price.min(new_price) * 0.99;
+
                     data_points.push(BacktestDataPoint {
                         date: current_date,
                         symbol: symbol.to_string(),
                         open: price,
-                        high: new_price * 1.01,
-                        low: price * 0.99,
+                        high,
+                        low,
                         close: new_price,
                         volume: 1_000_000.0,
                         eps: Some(new_price / 25.0),
